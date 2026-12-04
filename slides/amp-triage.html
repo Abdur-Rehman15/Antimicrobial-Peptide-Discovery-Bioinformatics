@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AMP Triage — Abdur Rehman</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;900&family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===========================================================================
+   AMP TRIAGE — a built deck: each slide assembles itself as you click through.
+   Theme lives in :root. Type is sized for a lecture hall.
+   =========================================================================== */
+:root{
+  /* --- surfaces: brighter paper, tinted panels ------------------------- */
+  --stage-bg:#D6D1C4; --paper:#FFFCF5; --paper-2:#F6F1E6; --slide-bg:#FFFCF5;
+  --ink:#15171C; --body:#4A4D55; --faint:#80838C; --hair:#E2DCCC;
+
+  /* --- the working palette: every colour has one job ------------------- */
+  --accent:#FF4A2B;        /* the signal: what the pipeline found        */
+  --accent-deep:#D8330F;
+  --accent-pale:#FFE7E0;
+  --blue:#1667E8;          /* basic residues, drugs, peptides            */
+  --blue-pale:#E3EDFF;
+  --amber:#F5A300;         /* oily residues, the "before" case           */
+  --amber-pale:#FFF2D6;
+  --amber-ink:#8A5C00;
+  --teal:#00A186;          /* pass, safe, kept                           */
+  --teal-pale:#DCF5EF;
+  --plum:#7A3FD4;          /* novelty                                    */
+  --plum-pale:#EEE5FC;
+  --rose:#E0264F;          /* toxicity, danger, lysis                    */
+  --rose-pale:#FDE3E9;
+
+  /* residues keep the colours the dashboard already uses */
+  --res-basic:#1667E8; --res-oily:#C97E00; --res-acid:#E0264F; --res-other:#9A958A;
+  --good:#00A186;
+
+  --font-display:'Archivo',sans-serif; --font-body:'Archivo',sans-serif;
+  --font-serif:'Instrument Serif',serif; --font-mono:'DM Mono',monospace;
+  --ease:cubic-bezier(.16,.84,.26,1); --pop:cubic-bezier(.26,1.36,.46,1);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+
+/* --- MANDATORY FIXED-STAGE BASE (viewport-base.css) ---------------------- */
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--stage-bg,#000)}
+.deck-viewport{position:fixed;inset:0;overflow:hidden;background:var(--stage-bg,#000)}
+.deck-stage{position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;transform-origin:0 0;background:var(--slide-bg,#fff)}
+.slide{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;display:block;visibility:hidden;opacity:0;pointer-events:none;background:var(--slide-bg,#fff)}
+.slide.active,.slide.visible{visibility:visible;opacity:1;pointer-events:auto;z-index:1}
+img,video,canvas,svg{max-width:100%;max-height:100%}
+.deck-controls{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:1000}
+@media print{
+  html,body{width:1920px;height:auto;overflow:visible;background:#fff}
+  .deck-viewport{position:static;overflow:visible;background:#fff}
+  .deck-stage{position:static;width:auto;height:auto;transform:none!important;background:none}
+  .slide{position:relative;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:1920px;height:1080px;break-after:page;page-break-after:always}
+  .slide:last-child{break-after:auto;page-break-after:auto}
+  .deck-controls{display:none!important}
+  .st{opacity:1!important}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.2s!important}}
+
+/* ===========================================================================
+   TYPE — sized for the back of a room. Five sizes, reused.
+   =========================================================================== */
+.slide{font-family:var(--font-body);color:var(--body)}
+.t-huge{font-family:var(--font-display);font-weight:900;font-size:168px;line-height:.92;letter-spacing:-.045em;color:var(--ink)}
+.t-big {font-family:var(--font-display);font-weight:900;font-size:112px;line-height:1;letter-spacing:-.038em;color:var(--ink)}
+.t-mid {font-family:var(--font-display);font-weight:700;font-size:54px;line-height:1.14;color:var(--ink)}
+.t-lede{font-size:42px;line-height:1.4}
+.t-body{font-size:32px;line-height:1.46}
+.t-note{font-size:26px;line-height:1.44;color:var(--faint)}
+.ser{font-family:var(--font-serif);font-style:italic;font-weight:400;letter-spacing:-.01em;color:var(--accent)}
+.mono{font-family:var(--font-mono)}
+.num{font-variant-numeric:tabular-nums}
+.kicker{font-family:var(--font-mono);font-size:25px;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+b{font-weight:600;color:var(--ink)}
+.rb{color:var(--res-basic)}.ro{color:var(--res-oily)}.ra{color:var(--res-acid)}.rx{color:var(--res-other)}
+
+/* the page number lives top-right, where no column ever grows into it */
+.tag{position:absolute;right:112px;top:112px;font-family:var(--font-mono);font-size:24px;letter-spacing:.14em;color:var(--faint)}
+.tag em{font-style:normal;color:var(--accent)}
+
+/* ===========================================================================
+   THE BUILD SYSTEM
+   data-steps on a slide = how many clicks it takes before moving on.
+   data-at="n"    — appears at step n
+   data-until="n" — disappears once step passes n
+   =========================================================================== */
+.st{opacity:0;transition:opacity .55s var(--ease),transform .62s var(--ease)}
+.st.on{opacity:1}
+.st.up{transform:translateY(40px)}      .st.up.on{transform:translateY(0)}
+.st.lf{transform:translateX(-46px)}     .st.lf.on{transform:translateX(0)}
+.st.sc{transform:scale(.82)}            .st.sc.on{transform:scale(1)}
+/* `off` wins over `on`, so data-until can retire something already shown */
+.st.off{opacity:0}
+
+/* reveal-on-arrival, for the parts that need no click */
+.rv{opacity:0;transform:translateY(30px);transition:opacity .6s var(--ease),transform .6s var(--ease)}
+.slide.visible .rv{opacity:1;transform:translateY(0)}
+.fd{opacity:0;transition:opacity .66s ease-out}
+.slide.visible .fd{opacity:1}
+.wx{transform:scaleX(0);transform-origin:0 50%;transition:transform .76s var(--ease)}
+.slide.visible .wx{transform:scaleX(1)}
+.k1{transition-delay:.08s}.k2{transition-delay:.2s}.k3{transition-delay:.34s}
+.k4{transition-delay:.5s}.k5{transition-delay:.68s}.k6{transition-delay:.88s}
+
+/* step hint, so the speaker and the room know more is coming */
+.more{position:absolute;left:150px;bottom:66px;display:flex;gap:9px;align-items:center;opacity:0;
+  transition:opacity .4s ease}
+.more.on{opacity:1}
+.more i{display:block;width:14px;height:4px;border-radius:2px;background:#E2DCCC;transition:background .3s ease}
+.more i.done{background:#C3BCA8}
+
+/* ===========================================================================
+   DECK CHROME (outside the 1920×1080 stage)
+   =========================================================================== */
+.progress{position:fixed;left:0;bottom:0;height:3px;background:var(--accent);z-index:1200;transition:width .4s var(--ease)}
+.hint{position:fixed;right:18px;bottom:13px;font-family:var(--font-mono);font-size:12px;letter-spacing:.1em;color:#8b8578;z-index:1200;opacity:.7}
+.edit-hotzone{position:fixed;top:0;left:0;width:80px;height:80px;z-index:10000;cursor:pointer}
+.edit-toggle{position:fixed;top:16px;left:16px;z-index:10001;opacity:0;pointer-events:none;transition:opacity .3s ease;
+  border:1px solid var(--hair);background:var(--paper);border-radius:8px;padding:8px 12px;font-size:17px;cursor:pointer}
+.edit-toggle.show,.edit-toggle.active{opacity:1;pointer-events:auto}
+.edit-toggle.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+body.editing [contenteditable="true"]{outline:2px dashed var(--accent);outline-offset:4px}
+
+/* ===========================================================================
+   SLIDE 01 — the field a scan reads
+   =========================================================================== */
+#s1{background:var(--ink)}
+#s1 .field i{position:absolute;display:block;background:#2B2A25;height:3px;border-radius:2px}
+#s1 .field i.hit{background:var(--accent);height:6px;box-shadow:0 0 22px rgba(216,67,28,.65)}
+@keyframes beam{from{transform:translateX(-360px)}to{transform:translateX(1960px)}}
+#s1 .beam{position:absolute;top:0;bottom:0;width:360px;
+  background:linear-gradient(90deg,transparent,rgba(216,67,28,.14) 48%,rgba(216,67,28,.38) 72%,transparent)}
+.slide.visible #s1 .beam,#s1.visible .beam{animation:beam 2.4s cubic-bezier(.4,0,.5,1) .4s both}
+
+/* ===========================================================================
+   SLIDE 03 — the folded protein, and the fragment coming out of it
+   =========================================================================== */
+/* the two bonds a protease breaks */
+#cutMarks{opacity:0;transition:opacity .45s ease-out}
+#s3.cut #cutMarks{opacity:1}
+#s3.released #cutMarks{opacity:0}
+/* the stretch between them leaves the fold, opening a gap at each cut */
+#frag{transform-box:view-box;transform-origin:650px 300px;
+  transition:transform 1.15s var(--ease),opacity .5s ease-out}
+#s3.released #frag{transform:translate(286px,-66px) rotate(8deg)}
+#s3.straight #frag{opacity:0;transition:opacity .45s ease-out}
+/* and then unrolls into a straight chain of residues */
+#straight{opacity:0;transition:opacity .6s ease-out .3s}
+#s3.straight #straight{opacity:1}
+</style>
+</head>
+<body>
+
+<div class="deck-viewport">
+<main class="deck-stage" id="deckStage">
+
+<!-- =======================================================================
+     01 · COVER
+     ======================================================================= -->
+<section class="slide active" id="s1" data-steps="0">
+  <div class="field" id="scanField" style="position:absolute;inset:0;overflow:hidden"></div>
+  <div class="beam"></div>
+  <div style="position:absolute;left:150px;top:252px;width:1360px">
+    <p class="kicker fd k1" style="color:#EE8460">Bioinformatics &nbsp;/&nbsp; FAST Lahore</p>
+    <h1 class="t-huge rv k2" style="color:#FAF8F3;margin-top:40px">AMP&nbsp;Triage</h1>
+    <div class="wx k3" style="width:460px;height:12px;background:var(--accent);margin-top:46px"></div>
+    <p class="t-lede rv k4" style="color:#CFCABE;margin-top:48px;width:1100px">
+      A proteome hides hundreds of millions of fragments. Almost none of them kill bacteria.
+      This finds the <span class="ser" style="font-size:50px">few worth making</span>.
+    </p>
+  </div>
+  <p class="mono fd k6" style="position:absolute;left:150px;bottom:110px;font-size:26px;letter-spacing:.12em;color:#8A857A">
+    Abdur Rehman &nbsp;·&nbsp; 23L-0694
+  </p>
+  <p class="tag fd k6" style="color:#8A857A">01 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     02 · WHY PEPTIDES — one pocket, or the whole wall
+     ======================================================================= -->
+<section class="slide" id="s2" data-steps="2">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">Why peptides</p>
+
+  <p class="t-mid rv k2" style="position:absolute;left:150px;top:184px;width:760px">An antibiotic needs <span class="ser" style="font-size:60px">one pocket</span></p>
+
+  <div style="position:absolute;left:150px;top:304px;width:760px;height:470px">
+    <svg width="760" height="470" viewBox="0 0 760 470" aria-label="An antibiotic docks into one pocket on a bacterial protein; after a single mutation the pocket is a different shape and the drug no longer fits">
+      <rect x="250" y="20" width="330" height="150" rx="16" fill="#F1EDE4" stroke="#111110" stroke-width="3"/>
+      <circle cx="250" cy="95" r="38" fill="#FAF8F3" stroke="#111110" stroke-width="3"/>
+      <g class="st sc" data-at="0"><rect x="96" y="78" width="120" height="34" rx="6" fill="#1B5FA8"/><circle cx="216" cy="95" r="34" fill="#1B5FA8"/></g>
+      <g class="st" data-at="0"><path d="M624 95 h66" stroke="#1C6B4A" stroke-width="4"/><path d="M652 72 l22 23 l-22 23" fill="none" stroke="#1C6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <rect x="250" y="286" width="330" height="150" rx="16" fill="#F1EDE4" stroke="#111110" stroke-width="3"/>
+      <rect class="st sc" data-at="1" x="214" y="325" width="72" height="72" fill="#FAF8F3" stroke="#D8431C" stroke-width="4"/>
+      <g class="st lf" data-at="1"><rect x="60" y="344" width="120" height="34" rx="6" fill="#1B5FA8"/><circle cx="180" cy="361" r="34" fill="#1B5FA8"/></g>
+      <path class="st" data-at="1" d="M636 338 l44 44 M680 338 l-44 44" stroke="#D8431C" stroke-width="5" stroke-linecap="round"/>
+    </svg>
+    <p class="mono st" data-at="0" style="position:absolute;left:626px;top:136px;font-size:25px;color:var(--good)">binds</p>
+    <p class="mono st" data-at="1" style="position:absolute;left:214px;top:452px;font-size:25px;color:var(--accent)">one mutation &mdash; it no longer fits</p>
+  </div>
+
+  <div class="wx k4" style="position:absolute;left:960px;top:184px;width:2px;height:640px;background:var(--hair);transform:scaleY(0);transform-origin:50% 0;transition:transform .8s var(--ease)"></div>
+
+  <p class="t-mid st up" data-at="2" style="position:absolute;left:1010px;top:184px;width:760px">A peptide takes the <span class="ser" style="font-size:60px">whole wall</span></p>
+
+  <div class="st" data-at="2" style="position:absolute;left:1010px;top:304px;width:760px;height:470px">
+    <svg id="membrane" width="760" height="440" viewBox="0 0 760 440" aria-label="A bacterial membrane of lipids with peptides inserted through it, opening a pore">
+      <rect x="0" y="178" width="760" height="100" fill="#EDE8DB"/>
+      <g id="lipids"></g>
+      <rect x="300" y="98" width="42" height="260" rx="21" fill="#1B5FA8"/>
+      <rect x="412" y="98" width="42" height="260" rx="21" fill="#1B5FA8"/>
+      <circle cx="321" cy="140" r="9" fill="#B07A09"/><circle cx="321" cy="228" r="9" fill="#B07A09"/><circle cx="321" cy="316" r="9" fill="#B07A09"/>
+      <circle cx="433" cy="140" r="9" fill="#B07A09"/><circle cx="433" cy="228" r="9" fill="#B07A09"/><circle cx="433" cy="316" r="9" fill="#B07A09"/>
+      <path d="M377 104 V372" stroke="#D8431C" stroke-width="4" stroke-dasharray="11 11"/>
+    </svg>
+    <p class="mono" style="position:absolute;left:0;top:44px;font-size:25px;color:var(--faint)">outside the cell</p>
+    <p class="mono" style="position:absolute;left:0;top:368px;font-size:25px;color:var(--faint)">inside the cell</p>
+    <p class="mono" style="position:absolute;left:296px;top:406px;font-size:25px;color:var(--accent)">the structure fails</p>
+  </div>
+
+  <p class="t-body st" data-at="2" style="position:absolute;left:150px;bottom:116px;width:1620px">
+    No single gene to mutate &mdash; but the same chemistry opens a red blood cell too. <b>So both get scored.</b>
+  </p>
+  <p class="tag fd k6">02 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     03 · THE IDEA — a real fold, then the fragment coming out of it
+     ======================================================================= -->
+<section class="slide" id="s3" data-steps="3">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">The idea</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:166px;width:1620px">
+    The peptide is <span class="ser" style="font-size:120px">already in there</span>
+  </h2>
+
+  <!-- the fold, the two cut bonds, and the piece that comes out -->
+  <div style="position:absolute;left:110px;top:336px;width:1000px;height:600px">
+    <svg id="fold" width="1000" height="560" viewBox="0 0 1000 560"
+         aria-label="A folded protein; a protease cuts the backbone at two bonds and the stretch between them is released and straightens into a peptide"></svg>
+
+    <p class="mono st" data-at="1" data-until="1" style="position:absolute;left:252px;top:586px;font-size:25px;color:var(--rose)">
+      a protease cuts here &mdash; and here
+    </p>
+    <p class="mono st" data-at="2" data-until="2" style="position:absolute;left:856px;top:24px;font-size:25px;color:var(--accent)">
+      released
+    </p>
+    <p class="mono fd k5" style="position:absolute;left:252px;top:548px;font-size:25px;color:var(--faint)">
+      Toll-like receptor 2 &nbsp;·&nbsp; 784 residues
+    </p>
+  </div>
+
+  <!-- what the released stretch turns out to be -->
+  <div class="st up" data-at="3" style="position:absolute;left:1130px;top:400px;width:640px">
+    <p class="mono" style="font-size:25px;letter-spacing:.14em;color:var(--accent)">RESIDUES 616&ndash;633</p>
+    <div style="margin-top:26px;background:var(--accent-pale);border-left:9px solid var(--accent);padding:34px 36px">
+      <p class="mono" style="font-size:46px;font-weight:500;letter-spacing:.14em;line-height:1.3">
+        <span class="ro">W</span><span class="rx">Y</span><span class="ro">M</span><span class="rb">K</span><span class="ro">MMWAWL</span><span class="rx">Q</span><span class="ro">A</span><span class="rb">KRK</span><span class="rx">P</span><span class="rb">RK</span>
+      </p>
+      <p class="t-note" style="margin-top:18px">18 residues &nbsp;·&nbsp; 7 positively charged &nbsp;·&nbsp; the rest oily</p>
+    </div>
+    <p class="t-body" style="margin-top:34px">
+      No database calls this antimicrobial. <b>The pipeline proposed it.</b>
+    </p>
+  </div>
+
+  <p class="tag fd k6">03 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     04 · CUTTING IT UP — the window slides, the fragments fall out
+     ======================================================================= -->
+<section class="slide" id="s4" data-steps="2">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">The scale of it</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:166px;width:1620px">
+    Every fragment, <span class="ser" style="font-size:120px">every length</span>
+  </h2>
+
+  <!-- the protein, with a window sliding along it -->
+  <div style="position:absolute;left:150px;top:372px;width:1180px;height:104px">
+    <div class="fd k4" style="position:absolute;left:0;right:0;top:34px;height:46px;background:#E4DFD1;border-radius:4px"></div>
+    <div id="winScan" class="st" data-at="1" style="position:absolute;left:0;top:22px;width:190px;height:70px;border:4px solid var(--accent);border-radius:6px"></div>
+    <p class="mono fd k4" style="position:absolute;left:0;top:-42px;font-size:25px;color:var(--faint)">Toll-like receptor 2 &nbsp;·&nbsp; 784 residues</p>
+  </div>
+
+  <!-- what falls out: every window of every length, overlapping -->
+  <div id="fragRain" class="st" data-at="1" data-until="1"
+       style="position:absolute;left:150px;top:514px;width:1180px;height:330px"></div>
+
+  <div class="st up" data-at="1" data-until="1" style="position:absolute;left:1400px;top:430px;width:380px">
+    <p class="t-huge num" style="font-size:112px"><span class="count" data-to="32508">0</span></p>
+    <p class="t-note" style="margin-top:16px">fragments of 8&ndash;50 residues,<br>from this <b>one</b> protein</p>
+  </div>
+
+  <!-- step 2: and there are twenty thousand more proteins -->
+  <div id="dotWrap" class="st" data-at="2" style="position:absolute;left:150px;top:460px;width:1080px;height:420px"></div>
+  <p class="mono st" data-at="2" style="position:absolute;left:150px;top:898px;font-size:25px;color:var(--faint)">
+    one dot = one reviewed human protein
+  </p>
+
+  <div class="st up" data-at="2" style="position:absolute;left:1300px;top:430px;width:470px">
+    <p class="t-huge num" style="font-size:96px">20,414</p>
+    <p class="t-note" style="margin-top:12px">more proteins to do that to</p>
+    <div style="height:1px;background:var(--hair);margin:40px 0"></div>
+    <p class="t-big" style="color:var(--accent);font-size:84px">466 million</p>
+    <p class="t-note" style="margin-top:14px">candidates. You cannot test these &mdash; you can only put them in order.</p>
+  </div>
+
+  <p class="tag fd k6">04 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     05 · THE PIPELINE — one click per stage, each stage does its work
+     ======================================================================= -->
+<section class="slide" id="s5" data-steps="4">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">The pipeline</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:160px">85,914 in. 200 out.</h2>
+
+  <!-- one stream, narrowing as each stage throws candidates away -->
+  <div style="position:absolute;left:150px;top:324px;width:1620px;height:92px">
+    <svg width="1620" height="92" viewBox="0 0 1620 92" aria-label="A stream of candidates narrowing through four stages, from 85,914 scored fragments down to 200 ranked">
+      <polygon class="st" data-at="1" points="0,2 405,8 405,76 0,82"      fill="#1667E8"/>
+      <polygon class="st" data-at="2" points="405,8 810,14 810,70 405,76" fill="#F5A300"/>
+      <polygon class="st" data-at="3" points="810,14 1215,20 1215,64 810,70" fill="#00A186"/>
+      <polygon class="st" data-at="4" points="1215,20 1620,26 1620,58 1215,64" fill="#FF4A2B"/>
+      <polygon class="fd k3" points="0,2 1620,26 1620,58 0,82" fill="none" stroke="#E2DCCC" stroke-width="2"/>
+    </svg>
+  </div>
+
+  <!-- how many survive each stage -->
+  <div style="position:absolute;left:150px;top:432px;width:1620px;display:flex">
+    <p class="num st" data-at="1" style="width:405px;font-family:var(--font-display);font-weight:900;font-size:46px;color:var(--blue);letter-spacing:-.03em">85,914</p>
+    <p class="num st" data-at="2" style="width:405px;font-family:var(--font-display);font-weight:900;font-size:46px;color:var(--amber-ink);letter-spacing:-.03em">regions</p>
+    <p class="num st" data-at="3" style="width:405px;font-family:var(--font-display);font-weight:900;font-size:46px;color:var(--teal);letter-spacing:-.03em">200</p>
+    <p class="num st" data-at="4" style="width:405px;font-family:var(--font-display);font-weight:900;font-size:46px;color:var(--accent);letter-spacing:-.03em">200</p>
+  </div>
+
+  <!-- what each stage actually does -->
+  <div style="position:absolute;left:150px;top:500px;width:1620px;height:400px;display:flex;gap:26px">
+
+    <div class="stage s-blue" id="stSCAN">
+      <p class="sn">01 &nbsp;Scan</p>
+      <div class="bay"><div id="scanRows"></div><div id="scanHead"></div></div>
+      <p class="st-c">every fragment becomes 35 numbers, and gets a score</p>
+    </div>
+
+    <div class="stage s-amber" id="stMERGE">
+      <p class="sn">02 &nbsp;Merge</p>
+      <div class="bay"><div id="mergeRows"></div></div>
+      <p class="st-c">overlapping hits collapse into one region each</p>
+    </div>
+
+    <div class="stage s-teal" id="stCHECK">
+      <p class="sn">03 &nbsp;Check</p>
+      <div class="bay">
+        <div class="chk-seq mono">KWKLFKKIGIGKFLHSAK</div>
+        <div class="badge b1"><span>toxicity</span><b>low</b></div>
+        <div class="badge b2"><span>vs 17,492 known</span><b>novel</b></div>
+      </div>
+      <p class="st-c">the best 200 regions are scored for safety and novelty</p>
+    </div>
+
+    <div class="stage s-coral" id="stRANK">
+      <p class="sn">04 &nbsp;Rank</p>
+      <div class="bay"><div id="rankRows"></div></div>
+      <p class="st-c">one order, which the user can re-weight live</p>
+    </div>
+  </div>
+
+  <p class="mono fd k6" style="position:absolute;left:150px;bottom:104px;font-size:25px;color:var(--faint)">
+    A real run &nbsp;·&nbsp; 9 proteins, 2,250 residues &nbsp;·&nbsp; <b>13 seconds end to end</b>
+  </p>
+  <p class="tag fd k6">05 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     06 · WHAT THE MODEL SEES — each measure checked against known peptides
+     ======================================================================= -->
+<section class="slide" id="s6" data-steps="2">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">What the model sees</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:166px;width:1560px">
+    It looks like <span class="ser" style="font-size:120px">the real thing</span>
+  </h2>
+
+  <div style="position:absolute;left:150px;top:352px;width:1180px">
+    <div class="fd k4" style="display:flex;gap:44px;align-items:center;margin-bottom:26px">
+      <span style="display:flex;gap:14px;align-items:center;font-size:25px;color:var(--faint)">
+        <i style="width:46px;height:16px;background:#E2DCCB;display:block"></i>where 80% of known AMPs sit
+      </span>
+      <span style="display:flex;gap:14px;align-items:center;font-size:25px;color:var(--faint)">
+        <i style="width:18px;height:18px;border-radius:50%;background:var(--accent);display:block"></i>this candidate
+      </span>
+    </div>
+    <div id="featRows"></div>
+  </div>
+
+  <div style="position:absolute;left:1420px;top:396px;width:350px">
+    <p class="t-huge st sc" data-at="1" style="font-size:132px;color:var(--accent)">7<span style="font-size:60px;color:var(--faint)">/8</span></p>
+    <p class="t-note st" data-at="1" style="margin-top:14px">measures land inside the band where real antimicrobial peptides live</p>
+
+    <div class="st" data-at="2" style="margin-top:52px;border-top:2px solid var(--ink);padding-top:30px">
+      <p class="t-body">The eighth sits just <b style="color:var(--accent)">below</b> &mdash; aliphatic index 32.8 against a typical 34 to 164.</p>
+      <p class="t-note" style="margin-top:20px">That is information, not a fault.</p>
+    </div>
+
+  </div>
+
+  <p class="t-note fd k6" style="position:absolute;left:150px;top:912px;width:1180px">Band measured from the <b>10,056 active peptides</b> in this project's own training set.</p>
+
+  <p class="tag fd k6">06 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     07 · THE MISTAKE — the negatives were the wrong shape
+     ======================================================================= -->
+<section class="slide" id="s7" data-steps="2">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">What I got wrong</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:170px;width:1090px;font-size:96px">
+    My negatives were the <span class="ser" style="font-size:104px">wrong shape</span>
+  </h2>
+
+  <div style="position:absolute;left:150px;top:404px;width:1060px;height:420px">
+    <svg width="1060" height="400" viewBox="0 0 1060 400" aria-label="Fragment length distribution: a real proteome scan is almost flat from 8 to 50 residues, while my first negatives peaked at short lengths">
+      <path class="st" data-at="0" d="M60 196 L120 198 L200 200 L300 203 L400 206 L500 209 L600 212 L700 215 L800 218 L900 221 L980 223 L980 340 L60 340 Z"
+            fill="rgba(216,67,28,.14)" stroke="#D8431C" stroke-width="5"/>
+      <path class="st" data-at="1" d="M60 318 L120 214 L180 126 L240 96 L300 118 L380 170 L470 232 L570 282 L680 312 L800 330 L900 337 L980 339 L980 340 L60 340 Z"
+            fill="rgba(176,122,9,.22)" stroke="#B07A09" stroke-width="5"/>
+      <path class="fd k3" d="M60 340 H1000" stroke="#111110" stroke-width="2.5"/>
+      <path class="fd k3" d="M60 340 V354 M280 340 V354 M520 340 V354 M760 340 V354 M980 340 V354" stroke="#C9C3B4" stroke-width="2"/>
+    </svg>
+    <p class="mono fd k3" style="position:absolute;left:44px;top:362px;font-size:24px;color:var(--faint)">8</p>
+    <p class="mono fd k3" style="position:absolute;left:262px;top:362px;font-size:24px;color:var(--faint)">20</p>
+    <p class="mono fd k3" style="position:absolute;left:502px;top:362px;font-size:24px;color:var(--faint)">30</p>
+    <p class="mono fd k3" style="position:absolute;left:742px;top:362px;font-size:24px;color:var(--faint)">40</p>
+    <p class="mono fd k3" style="position:absolute;left:962px;top:362px;font-size:24px;color:var(--faint)">50</p>
+    <p class="mono fd k3" style="position:absolute;left:402px;top:392px;font-size:25px;color:var(--faint)">fragment length, residues</p>
+    <p class="mono st" data-at="0" style="position:absolute;left:690px;top:142px;font-size:26px;color:var(--accent)">what a real scan produces</p>
+    <p class="mono st" data-at="1" style="position:absolute;left:196px;top:40px;font-size:26px;color:#8F6200">what I trained on</p>
+  </div>
+
+  <div style="position:absolute;left:1290px;top:336px;width:480px">
+    <p class="t-lede st up" data-at="1">
+      I matched my negatives to the peptides' lengths. That sounds careful. It is <b>exactly wrong</b>.
+    </p>
+    <div class="st" data-at="2" style="margin-top:28px;border-top:2px solid var(--ink);padding-top:26px">
+      <p class="t-body">Long fragments: <b>13%</b> of my negatives, <b>35%</b> of a real scan.</p>
+      <p class="t-note" style="margin-top:28px">How often human windows cleared the threshold, against the rate training predicted</p>
+      <div style="display:flex;gap:36px;margin-top:20px">
+        <div><p class="t-big" style="font-size:52px;color:#8F6200">2.41&times;</p><p class="t-note" style="margin-top:6px">before</p></div>
+        <div><p class="t-big" style="font-size:52px;color:var(--accent)">1.23&times;</p><p class="t-note" style="margin-top:6px">after</p></div>
+        <div style="border-left:1px solid var(--hair);padding-left:36px"><p class="t-note">at the<br>1-in-1,000<br>threshold</p></div>
+      </div>
+    </div>
+  </div>
+  <p class="tag fd k6">07 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     08 · DOES IT WORK — measured points, then what they are worth
+     ======================================================================= -->
+<section class="slide" id="s8" data-steps="2">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">Held out, scored once</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:166px">Does it work?</h2>
+
+  <!-- step 0-1: how much it catches, at two measured thresholds -->
+  <div class="st" data-at="0" data-until="1" style="position:absolute;left:150px;top:378px;width:1000px;height:450px">
+    <svg width="1000" height="410" viewBox="0 0 1000 410" aria-label="Recall against false positive rate: 21 percent of real peptides found at one wrong in ten thousand, 42 percent at one in a thousand">
+      <path class="fd k3" d="M160 30 H920 M160 126 H920 M160 222 H920" stroke="#E6E1D3" stroke-width="1.5"/>
+      <path class="fd k3" d="M160 340 H920" stroke="#111110" stroke-width="2.5"/>
+      <path class="st dwx" data-at="1" d="M260 242 L720 119" stroke="#D8431C" stroke-width="6" stroke-linecap="round" fill="none"/>
+      <circle class="st sc" data-at="0" cx="260" cy="242" r="16" fill="#D8431C"/>
+      <circle class="st sc" data-at="1" cx="720" cy="119" r="21" fill="#D8431C"/>
+    </svg>
+    <p class="mono fd k3" style="position:absolute;left:40px;top:14px;width:104px;text-align:right;font-size:24px;color:var(--faint)">60%</p>
+    <p class="mono fd k3" style="position:absolute;left:40px;top:110px;width:104px;text-align:right;font-size:24px;color:var(--faint)">40%</p>
+    <p class="mono fd k3" style="position:absolute;left:40px;top:206px;width:104px;text-align:right;font-size:24px;color:var(--faint)">20%</p>
+    <p class="mono fd k3" style="position:absolute;left:176px;top:356px;font-size:25px;color:var(--faint)">1 in 10,000 wrong</p>
+    <p class="mono fd k3" style="position:absolute;left:630px;top:356px;font-size:25px;color:var(--faint)">1 in 1,000 wrong</p>
+    <p class="mono st" data-at="0" style="position:absolute;left:192px;top:176px;font-size:34px;font-weight:500;color:var(--accent)">21%</p>
+    <p class="mono st" data-at="1" style="position:absolute;left:756px;top:68px;font-size:52px;font-weight:500;color:var(--accent)">42%</p>
+  </div>
+
+  <!-- step 2: and what those numbers are actually worth -->
+  <div class="st" data-at="2" style="position:absolute;left:150px;top:378px;width:1000px">
+    <p class="t-mid" style="font-size:44px">Of everything it flags, how much is <span class="ser" style="font-size:50px">really</span> antimicrobial?</p>
+    <div style="height:300px;display:flex;align-items:flex-end;gap:104px;margin-top:44px">
+      <div style="display:flex;align-items:flex-end;gap:20px">
+        <div style="text-align:center"><p class="mono" style="font-size:28px;color:var(--accent);margin-bottom:12px">95%</p><div style="width:82px;height:266px;background:var(--accent)"></div></div>
+        <div style="text-align:center"><p class="mono" style="font-size:28px;color:#8F6200;margin-bottom:12px">81%</p><div style="width:82px;height:226px;background:var(--res-oily)"></div></div>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:20px">
+        <div style="text-align:center"><p class="mono" style="font-size:28px;color:var(--accent);margin-bottom:12px">66%</p><div style="width:82px;height:185px;background:var(--accent)"></div></div>
+        <div style="text-align:center"><p class="mono" style="font-size:28px;color:#8F6200;margin-bottom:12px">29%</p><div style="width:82px;height:82px;background:var(--res-oily)"></div></div>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:20px">
+        <div style="text-align:center"><p class="mono" style="font-size:28px;color:var(--accent);margin-bottom:12px">16%</p><div style="width:82px;height:46px;background:var(--accent)"></div></div>
+        <div style="text-align:center"><p class="mono" style="font-size:28px;color:#8F6200;margin-bottom:12px">4%</p><div style="width:82px;height:12px;background:var(--res-oily)"></div></div>
+      </div>
+    </div>
+    <div style="height:2px;background:var(--ink)"></div>
+    <div style="display:flex;gap:104px;margin-top:18px">
+      <p class="mono" style="width:184px;text-align:center;font-size:24px;color:var(--faint)">1 in 100<br>are real</p>
+      <p class="mono" style="width:184px;text-align:center;font-size:24px;color:var(--faint)">1 in 1,000<br>are real</p>
+      <p class="mono" style="width:184px;text-align:center;font-size:24px;color:var(--faint)">1 in 10,000<br>are real</p>
+    </div>
+  </div>
+
+  <div style="position:absolute;left:1250px;top:356px;width:520px">
+    <div class="st" data-at="1" style="display:flex;gap:52px">
+      <div><p class="t-big num" style="font-size:80px">0.934</p><p class="t-note" style="margin-top:10px">ROC AUC</p></div>
+      <div><p class="t-big num" style="font-size:80px">0.598</p><p class="t-note" style="margin-top:10px">PR AUC</p></div>
+    </div>
+    <p class="t-lede st up" data-at="1" style="margin-top:34px;font-size:36px">
+      Flag <b>one ordinary fragment in a thousand</b> &mdash; it still finds <b style="color:var(--accent)">42%</b> of the real peptides.
+    </p>
+    <div class="st" data-at="2" style="margin-top:32px;border-top:2px solid var(--ink);padding-top:26px">
+      <p class="t-body">But that depends on how common peptides actually are &mdash; and <b>nobody knows</b>. I assume 1 in 1,000.</p>
+      <p class="t-note" style="margin-top:20px">If rarer, most of what comes back is noise &mdash; so the tool reports an <b style="color:var(--accent)">ordering</b>, not a probability.</p>
+    </div>
+  </div>
+  <p class="t-note fd k6" style="position:absolute;left:150px;top:944px;width:900px">Tested on 1,003 real peptides against 100,279 ordinary protein windows.</p>
+  <p class="tag fd k6">08 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     09 · WILL IT HURT US
+     ======================================================================= -->
+<section class="slide" id="s9" data-steps="1">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">The weak link</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:160px;width:1620px">
+    Will it burst <span class="ser" style="font-size:120px">our cells too?</span>
+  </h2>
+
+  <!-- the thing hemolysis actually means: a red blood cell coming apart -->
+  <div style="position:absolute;left:150px;top:350px;width:1000px;height:470px">
+    <svg id="rbc" width="1000" height="400" viewBox="0 0 1000 400"
+         aria-label="Three red blood cells. The peptide lands on one of them and it ruptures, spilling its contents"></svg>
+    <p class="mono fd k5" style="position:absolute;left:36px;top:412px;width:260px;text-align:center;font-size:25px;color:var(--faint)">intact</p>
+    <p class="mono st" data-at="1" style="position:absolute;left:366px;top:412px;width:260px;text-align:center;font-size:25px;color:var(--rose)">ruptured</p>
+    <p class="mono fd k5" style="position:absolute;left:700px;top:412px;width:260px;text-align:center;font-size:25px;color:var(--faint)">intact</p>
+  </div>
+
+  <div style="position:absolute;left:1230px;top:326px;width:540px">
+    <p class="t-lede rv k3">The same chemistry that opens a bacterium can open <b>one of ours</b>.</p>
+
+    <div class="st" data-at="1" style="margin-top:32px">
+      <div style="display:flex;align-items:baseline;gap:22px">
+        <p class="t-big num" style="font-size:88px;color:var(--rose)">0.75</p>
+        <p class="t-note">ROC AUC</p>
+      </div>
+      <svg width="520" height="78" viewBox="0 0 520 78" style="margin-top:18px" aria-label="The true score most likely sits between 0.67 and 0.82">
+        <path d="M10 34 H510" stroke="#E2DCCC" stroke-width="10" stroke-linecap="round"/>
+        <path d="M180 34 H330" stroke="#E0264F" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="260" cy="34" r="14" fill="#E0264F"/>
+        <path d="M10 56 V66 M510 56 V66" stroke="#C3BCA8" stroke-width="2"/>
+      </svg>
+      <div style="display:flex;justify-content:space-between;width:520px;margin-top:4px">
+        <p class="mono" style="font-size:22px;color:var(--faint)">0.5</p>
+        <p class="mono" style="font-size:22px;color:var(--rose)">95% interval 0.67 &ndash; 0.82</p>
+        <p class="mono" style="font-size:22px;color:var(--faint)">1.0</p>
+      </div>
+
+      <p class="t-body" style="margin-top:30px">
+        Only <b>208 test peptides</b>, so that interval is wide &mdash; and this is the model that decides drug or poison.
+      </p>
+      <p class="t-body" style="margin-top:20px">
+        So it reports a <b>low / medium / high</b> band, never a bare number.
+      </p>
+    </div>
+  </div>
+
+  <p class="tag fd k6">09 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     10 · IS IT NEW — search 17,492 known peptides, land on the best match
+     ======================================================================= -->
+<section class="slide" id="s10" data-steps="3">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">Novelty</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:166px;width:1620px">Has someone <span class="ser" style="font-size:120px">already found it?</span></h2>
+
+  <!-- the reel of known peptides, spinning then landing -->
+  <div style="position:absolute;left:150px;top:380px;width:1020px">
+    <p class="mono fd k4" style="font-size:25px;letter-spacing:.14em;color:var(--faint)">SEARCHING 17,492 KNOWN PEPTIDES</p>
+    <div id="reelBox" style="position:relative;height:300px;overflow:hidden;margin-top:24px;background:var(--paper-2)">
+      <div id="reel" style="position:absolute;left:0;right:0;top:0"></div>
+      <div style="position:absolute;left:0;right:0;top:120px;height:60px;border-top:3px solid var(--accent);border-bottom:3px solid var(--accent);pointer-events:none"></div>
+    </div>
+    <p class="mono st" data-at="2" style="font-size:25px;margin-top:22px;color:var(--accent)">BEST MATCH &nbsp;·&nbsp; DBAASPS_1961</p>
+  </div>
+
+  <!-- the alignment itself -->
+  <div class="st up" data-at="2" style="position:absolute;left:1250px;top:372px;width:520px">
+    <p class="mono" style="font-size:44px;font-weight:500;letter-spacing:.28em;color:var(--ink)">AWLQAKRK</p>
+    <p class="mono" style="font-size:44px;line-height:1.25;letter-spacing:.28em;color:var(--accent)">
+      <span class="st" data-at="2" style="--i:0;display:inline-block">|</span><span class="st" data-at="2" style="--i:1;display:inline-block">|</span><span class="st" data-at="2" style="--i:2;display:inline-block">|</span><span style="display:inline-block;opacity:.16">&middot;</span><span class="st" data-at="2" style="--i:4;display:inline-block">|</span><span style="display:inline-block;opacity:.16">&middot;</span><span class="st" data-at="2" style="--i:6;display:inline-block">|</span><span class="st" data-at="2" style="--i:7;display:inline-block">|</span>
+    </p>
+    <p class="mono" style="font-size:44px;font-weight:500;letter-spacing:.28em;color:var(--faint)">AWLLAIRK</p>
+
+    <div class="st" data-at="3" style="margin-top:36px;border-top:2px solid var(--ink);padding-top:26px">
+      <p class="t-huge" style="font-size:108px">75<span style="font-size:52px">%</span></p>
+      <p class="t-note" style="margin-top:10px">identical to the closest thing anyone has found</p>
+      <p class="t-body" style="margin-top:30px">Close enough to be chemically plausible. Far enough to count as <b style="color:var(--accent)">novel</b>.</p>
+      <p class="t-note" style="margin-top:22px">Smith&ndash;Waterman + BLOSUM62, written from scratch.</p>
+    </div>
+  </div>
+  <p class="tag fd k6">10 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     11 · THE TOOL — move the weight, the order changes
+     ======================================================================= -->
+<section class="slide" id="s11" data-steps="1">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:108px">The tool</p>
+  <h2 class="t-big rv k2" style="position:absolute;left:150px;top:170px;width:1620px;font-size:96px">
+    Turn up <span class="ser" style="font-size:104px">safety</span>. The list re-sorts.
+  </h2>
+
+  <div style="position:absolute;left:150px;top:390px;width:1130px;height:440px">
+    <div class="fd k3" style="display:flex;font-family:var(--font-mono);font-size:23px;letter-spacing:.14em;color:var(--faint);padding-bottom:18px;border-bottom:2px solid var(--ink)">
+      <span style="width:84px">RANK</span><span style="flex:1">PEPTIDE</span><span style="width:230px">WHERE</span><span style="width:180px">TOXICITY</span>
+    </div>
+    <div style="position:relative;height:400px;margin-top:6px">
+      <div class="row" style="--from:0px;  --to:0px"  ><span class="rk">1</span><span class="sq mono">WYMKMMWAWLQAKRKPRK</span><span class="wh mono">B2LT64 616&ndash;633</span><span class="chip low">low</span></div>
+      <div class="row" style="--from:80px; --to:80px" ><span class="rk">2</span><span class="sq mono">RLCRIVVIRVCR</span><span class="wh mono">Q29542 22&ndash;40</span><span class="chip low">low</span></div>
+      <div class="row" style="--from:160px;--to:320px"><span class="rk">5</span><span class="sq mono">GSRKNMACYCRIPACIAGE</span><span class="wh mono">P24957 284&ndash;299</span><span class="chip high">high</span></div>
+      <div class="row" style="--from:240px;--to:160px"><span class="rk">3</span><span class="sq mono">KWKLFKKIGIGKFLHSAK</span><span class="wh mono">B2LT64 399&ndash;412</span><span class="chip low">low</span></div>
+      <div class="row" style="--from:320px;--to:240px"><span class="rk">4</span><span class="sq mono">FLPIIGKLLSGLL</span><span class="wh mono">Q95187 36&ndash;44</span><span class="chip med">medium</span></div>
+    </div>
+  </div>
+
+  <div style="position:absolute;left:1360px;top:396px;width:410px">
+    <p class="mono fd k3" style="font-size:23px;letter-spacing:.14em;color:var(--faint)">SAFETY WEIGHT</p>
+    <div class="fd k3" style="position:relative;height:34px;margin-top:24px">
+      <div style="position:absolute;left:0;right:0;top:12px;height:10px;background:var(--hair)"></div>
+      <div class="slider-fill" style="position:absolute;left:0;top:12px;height:10px;background:var(--accent)"></div>
+      <div class="slider-knob" style="position:absolute;top:0;width:34px;height:34px;border-radius:50%;background:var(--ink)"></div>
+    </div>
+    <p class="t-body st up" data-at="1" style="margin-top:56px">
+      Every row animates to its new place, so you can see which candidates are <b>robust</b> and which only look good under one setting.
+    </p>
+    <p class="t-body st" data-at="1" style="margin-top:26px">
+      The trade-off is a <b>judgement call</b>. It belongs to whoever pays for the experiments.
+    </p>
+    <p class="t-note fd k6" style="margin-top:28px">FastAPI + React, served as one app.</p>
+  </div>
+  <p class="tag fd k6">11 <em>/ 12</em></p>
+</section>
+
+<!-- =======================================================================
+     12 · CLOSE
+     ======================================================================= -->
+<section class="slide" id="s12" data-steps="0" style="background:var(--ink)">
+  <p class="kicker fd k1" style="position:absolute;left:150px;top:140px;color:#EE8460">Where this actually stands</p>
+  <h2 class="t-huge rv k2" style="position:absolute;left:150px;top:222px;width:1620px;color:#FAF8F3;font-size:138px">
+    Nothing here has met <span class="ser" style="font-size:138px;color:#EE8460">a bacterium</span>
+  </h2>
+
+  <div style="position:absolute;left:150px;top:574px;width:1620px;display:flex">
+    <div class="rv k4" style="flex:1;padding-right:56px;border-right:1px solid #302E27">
+      <p class="t-mid" style="color:#FAF8F3;font-size:40px">An ordering, not a chance</p>
+      <p class="t-body" style="color:#A5A096;margin-top:18px">The score assumes 1 in 1,000 windows are real. Nobody knows that.</p>
+    </div>
+    <div class="rv k5" style="flex:1;padding:0 56px;border-right:1px solid #302E27">
+      <p class="t-mid" style="color:#FAF8F3;font-size:40px">Toxicity is the weak link</p>
+      <p class="t-body" style="color:#A5A096;margin-top:18px">208 test peptides, a wide interval &mdash; and it decides drug or poison.</p>
+    </div>
+    <div class="rv k6" style="flex:1;padding-left:56px">
+      <p class="t-mid" style="color:#FAF8F3;font-size:40px">Some negatives are wrong</p>
+      <p class="t-body" style="color:#A5A096;margin-top:18px">A real peptide is in there, labelled ordinary. I don't know which.</p>
+    </div>
+  </div>
+
+  <p class="t-lede rv k6" style="position:absolute;left:150px;top:850px;width:1560px;color:#D4CFC3;font-size:44px">
+    What it gives you is an <span class="ser" style="font-size:52px;color:#EE8460">order</span> &mdash; and an honest account of how far to trust it.
+  </p>
+  <p class="mono fd k6" style="position:absolute;left:150px;bottom:92px;font-size:26px;letter-spacing:.12em;color:#8A857A">
+    Abdur Rehman &nbsp;·&nbsp; 23L-0694 &nbsp;·&nbsp; FAST Lahore
+  </p>
+  <p class="tag fd k6" style="color:#8A857A">12 <em>/ 12</em></p>
+</section>
+
+</main>
+</div>
+
+<div class="progress" id="progress"></div>
+<p class="hint">&larr; &rarr; step through &nbsp;&middot;&nbsp; E edit</p>
+<div class="edit-hotzone"></div>
+<button class="edit-toggle" id="editToggle" title="Edit mode (E)">&#9998;</button>
+
+<style>
+/* ===========================================================================
+   SLIDE 04 — the sliding window, and what falls out of it
+   =========================================================================== */
+@keyframes winmove{from{transform:translateX(0)}to{transform:translateX(986px)}}
+#winScan.on{animation:winmove 2.4s cubic-bezier(.42,0,.3,1) .15s both}
+#fragRain i{position:absolute;display:block;height:14px;border-radius:7px;background:#D7D1C1;
+  opacity:0;transform:translateY(-26px);transition:opacity .4s ease-out,transform .5s var(--ease)}
+#fragRain.on i{opacity:1;transform:translateY(0)}
+#fragRain i.hit{background:var(--accent)}
+
+/* ===========================================================================
+   SLIDE 05 — four stages of one machine, each owning a colour
+   =========================================================================== */
+.stage{flex:1;padding:26px 26px 24px;display:flex;flex-direction:column;border-top:6px solid}
+.stage.s-blue {background:var(--blue-pale); border-color:var(--blue)}
+.stage.s-amber{background:var(--amber-pale);border-color:var(--amber)}
+.stage.s-teal {background:var(--teal-pale); border-color:var(--teal)}
+.stage.s-coral{background:var(--accent-pale);border-color:var(--accent)}
+.stage .sn{font-family:var(--font-display);font-weight:700;font-size:38px;color:var(--ink);letter-spacing:-.02em}
+.stage.s-blue  .sn span,.stage.s-blue  .mono{color:var(--blue)}
+.stage .bay{position:relative;height:190px;margin-top:20px;overflow:hidden}
+.stage .st-c{font-size:25px;line-height:1.38;color:var(--body);margin-top:auto;padding-top:16px}
+
+/* 01 scan — a head passes down the stack, leaving a score on each row */
+#scanRows span{position:absolute;left:0;height:20px;border-radius:10px;background:#B9CDF4}
+#scanRows b{position:absolute;font-family:var(--font-mono);font-size:21px;color:var(--blue);opacity:0;
+  transition:opacity .3s ease-out}
+#stSCAN.on #scanRows b{opacity:1}
+#scanHead{position:absolute;left:-10px;right:-10px;height:4px;background:var(--blue);opacity:0;
+  box-shadow:0 0 18px rgba(22,103,232,.7)}
+@keyframes headsweep{0%{top:0;opacity:1}92%{opacity:1}100%{top:170px;opacity:0}}
+#stSCAN.on #scanHead{animation:headsweep 1.5s cubic-bezier(.4,0,.4,1) .25s both}
+
+/* 02 merge — overlapping hits slide onto the best one */
+#mergeRows span{position:absolute;height:20px;border-radius:10px;background:#F0D79A;
+  transition:transform .85s var(--ease) .35s,opacity .6s ease-out .35s}
+#stMERGE.on #mergeRows span{transform:translateY(var(--mv));opacity:var(--mo)}
+#mergeRows span.keep{background:var(--amber)}
+
+/* 03 check — the two questions get answered */
+.chk-seq{position:absolute;left:0;right:0;top:4px;font-size:20px;letter-spacing:.05em;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{position:absolute;left:0;right:0;background:#FFFCF5;padding:13px 16px;
+  display:flex;justify-content:space-between;align-items:baseline;
+  opacity:0;transform:translateX(32px);transition:opacity .5s ease-out,transform .6s var(--ease)}
+.badge span{font-size:21px;color:var(--faint)}
+.badge b{font-family:var(--font-mono);font-size:23px}
+.badge.b1{top:46px}.badge.b2{top:112px}
+.badge.b1 b{color:var(--teal)}.badge.b2 b{color:var(--plum)}
+#stCHECK.on .badge{opacity:1;transform:translateX(0)}
+#stCHECK.on .badge.b2{transition-delay:.3s}
+
+/* 04 rank — what survives sorts itself */
+#rankRows span{position:absolute;left:0;right:0;height:36px;background:#FFFCF5;
+  border-left:6px solid #F3B9AA;display:flex;align-items:center;padding-left:13px;
+  font-family:var(--font-mono);font-size:20px;color:var(--body);
+  transform:translateY(var(--rf));transition:transform .9s var(--ease) .4s}
+#stRANK.on #rankRows span{transform:translateY(var(--rt))}
+#rankRows span.top{border-left-color:var(--accent);color:var(--ink)}
+
+/* ===========================================================================
+   SLIDE 06 — one track per measure, the marker lands inside the band or not
+   =========================================================================== */
+.feat{display:flex;align-items:center;height:60px}
+.feat .fl{width:300px;font-size:27px;color:var(--body)}
+.feat .ft{position:relative;width:620px;height:34px}
+.feat .ft .base{position:absolute;left:0;right:0;top:15px;height:4px;background:var(--hair)}
+.feat .ft .band{position:absolute;top:4px;height:26px;background:#E2DCCB}
+.feat .ft .mk{position:absolute;top:3px;width:28px;height:28px;border-radius:50%;background:var(--accent);
+  opacity:0;transform:scale(.3);transition:opacity .34s ease-out,transform .42s var(--pop)}
+.feat.on .ft .mk{opacity:1;transform:scale(1)}
+.feat .fv{width:160px;text-align:right;font-family:var(--font-mono);font-size:25px;color:var(--ink)}
+.feat.out .ft .mk{background:var(--ink)}
+.feat.out .fl,.feat.out .fv{color:var(--accent)}
+
+
+/* ===========================================================================
+   SLIDE 09 — the cell holds, then it does not
+   =========================================================================== */
+#cellWhole{transition:opacity .5s ease-out}
+#cellBurst,#spill,#peps{opacity:0;transition:opacity .55s ease-out}
+#spill circle{transform:scale(.2);transform-box:fill-box;transform-origin:50% 50%;
+  transition:transform .7s var(--pop),opacity .5s ease-out}
+#s9.burst #cellWhole{opacity:0}
+#s9.burst #cellBurst,#s9.burst #spill,#s9.burst #peps{opacity:1}
+#s9.burst #spill circle{transform:scale(1)}
+
+/* ===========================================================================
+   SLIDE 10 — the reel of known peptides
+   =========================================================================== */
+#reel div{height:60px;display:flex;align-items:center;padding-left:28px;
+  font-family:var(--font-mono);font-size:26px;letter-spacing:.14em;color:var(--faint)}
+#reel div.match{color:var(--ink);font-weight:500}
+@keyframes reelspin{0%{transform:translateY(0)}72%{transform:translateY(-528px)}100%{transform:translateY(-480px)}}
+#reel.on{animation:reelspin 1.9s cubic-bezier(.3,0,.2,1) .1s both}
+
+/* ===========================================================================
+   SLIDE 11 — the ranked list that physically re-sorts
+   =========================================================================== */
+.row{position:absolute;left:0;right:0;height:80px;display:flex;align-items:center;
+  border-bottom:1px solid var(--hair);transform:translateY(var(--from))}
+.slide.visible .row{animation:resort .95s var(--ease) 1.6s forwards}
+@keyframes resort{from{transform:translateY(var(--from))}to{transform:translateY(var(--to))}}
+.row .rk{width:84px;font-family:var(--font-display);font-weight:900;font-size:38px;color:var(--ink);opacity:0}
+.slide.visible .row .rk{animation:rkin .45s ease-out 2.6s forwards}
+@keyframes rkin{to{opacity:1}}
+.row .sq{flex:1;font-size:28px;letter-spacing:.1em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:24px}
+.row .wh{width:230px;font-size:24px;color:var(--faint)}
+.row .chip{flex:0 0 180px;font-family:var(--font-mono);font-size:24px}
+.row .chip.low{color:var(--good)}.row .chip.med{color:#8F6200}.row .chip.high{color:var(--res-acid)}
+.slider-fill{width:30%}
+.slide.visible .slider-fill{animation:sfill .9s var(--ease) .7s forwards}
+@keyframes sfill{to{width:68%}}
+.slider-knob{left:28%}
+.slide.visible .slider-knob{animation:sknob .9s var(--ease) .7s forwards}
+@keyframes sknob{to{left:66%}}
+
+/* a stroke that draws itself when its step arrives */
+.dwx{stroke-dasharray:1200;stroke-dashoffset:1200;transition:stroke-dashoffset 1.1s var(--ease)}
+.dwx.on{stroke-dashoffset:0}
+</style>
+
+<script>
+/* ===========================================================================
+   DRAWN VISUALS — each built from a real quantity in the project
+   =========================================================================== */
+
+/* deterministic RNG so every render is identical */
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+/* --- 01 · the field a scan reads ---------------------------------------- */
+(function(){
+  var h=document.getElementById('scanField'); if(!h) return;
+  var o='',r=rng(7);
+  for(var i=0;i<620;i++){
+    var w=28+Math.floor(r()*140);
+    o+='<i style="left:'+Math.min(Math.floor(r()*1800)+60,1890-w)+'px;top:'+(Math.floor(r()*1050)+10)+
+       'px;width:'+w+'px;opacity:'+(0.22+r()*0.5).toFixed(2)+'"></i>';
+  }
+  o+='<i class="hit" style="left:1398px;top:760px;width:158px;opacity:1"></i>';
+  h.innerHTML=o;
+})();
+
+/* --- 02 · the lipid bilayer, displaced around the pore ------------------- */
+(function(){
+  var g=document.getElementById('lipids'); if(!g) return;
+  var L=288,R=466,o='';
+  for(var x=18;x<=742;x+=31){
+    if(x>L&&x<R) continue;
+    var d=Math.min(Math.abs(x-L),Math.abs(x-R)), lean=d<64?(x<L?-13:13):0;
+    o+='<g transform="translate('+x+' 0) rotate('+lean+' 0 150)"><circle cx="0" cy="150" r="11" fill="#C7C1B1"/>'+
+       '<path d="M-4 161 V196 M4 161 V196" stroke="#D7D1C1" stroke-width="4" stroke-linecap="round"/></g>'+
+       '<g transform="translate('+x+' 0) rotate('+(-lean)+' 0 306)"><circle cx="0" cy="306" r="11" fill="#C7C1B1"/>'+
+       '<path d="M-4 295 V260 M4 295 V260" stroke="#D7D1C1" stroke-width="4" stroke-linecap="round"/></g>';
+  }
+  g.innerHTML=o;
+})();
+
+/* --- 03 · the protein cartoon: helices, sheets and loops -----------------
+   A helix is drawn the way structural biology draws one: a coiled ribbon.
+   ------------------------------------------------------------------------- */
+function coil(x0,y0,x1,y1,turns,amp){
+  var dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,px=-uy,py=ux,d='M'+x0+' '+y0;
+  for(var i=1;i<=turns*2;i++){
+    var t0=(i-1)/(turns*2), t1=i/(turns*2), s=(i%2?1:-1);
+    var mx=x0+dx*((t0+t1)/2)+px*amp*s, my=y0+dy*((t0+t1)/2)+py*amp*s;
+    d+=' Q'+mx.toFixed(1)+' '+my.toFixed(1)+' '+(x0+dx*t1).toFixed(1)+' '+(y0+dy*t1).toFixed(1);
+  }
+  return d;
+}
+(function(){
+  var svg=document.getElementById('fold'); if(!svg) return;
+  var G='#C8C0AC', L='#B4AB94', A='#FF4A2B';
+  function helix(x0,y0,x1,y1,t,c,w){
+    return '<path d="'+coil(x0,y0,x1,y1,t,18)+'" fill="none" stroke="'+c+'" stroke-width="'+w+
+           '" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+  /* The chain runs H1 - loop - H2 - loopA - H3 - loopB - H4, packed as a bundle.
+     H3 is the antimicrobial stretch, so the bonds that break are the midpoints
+     of loopA and loopB. Each of those loops is drawn in halves: the half that
+     stays with the protein, and the half that leaves with the fragment — so
+     two gaps open by themselves the moment the fragment moves. */
+  var stays='';
+  stays+='<path d="M296 486 C258 516 242 470 264 440" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';
+  stays+=helix(296,484,352,134,5,G,17);
+  stays+='<path d="M352 132 C374 92 414 88 442 116" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';
+  stays+=helix(444,118,496,478,5,G,17);
+  stays+='<path d="M496 478 C514 510 536 520 556 514" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';  /* loopA, protein half */
+  stays+='<path d="M680 98 C700 94 718 102 730 118" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';    /* loopB, protein half */
+  stays+=helix(732,120,786,440,5,G,17);
+  stays+='<path d="M786 442 C818 472 834 430 812 402" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';
+
+  /* the fragment: its two loop stubs and the helix between them */
+  var frag='';
+  frag+='<path d="M556 514 C576 508 592 496 602 474" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';
+  frag+=helix(604,470,660,140,5,A,19);
+  frag+='<path d="M660 138 C666 116 672 104 680 98" fill="none" stroke="'+L+'" stroke-width="10" stroke-linecap="round"/>';
+
+  /* the two bonds a protease would break */
+  var marks='';
+  [[556,514],[680,98]].forEach(function(c){
+    marks+='<g><circle cx="'+c[0]+'" cy="'+c[1]+'" r="23" fill="#FFFCF5" fill-opacity=".9" stroke="#E0264F" stroke-width="4"/>'+
+           '<path d="M'+(c[0]-12)+' '+(c[1]-12)+' l24 24 M'+(c[0]+12)+' '+(c[1]-12)+' l-24 24" stroke="#E0264F" stroke-width="4" stroke-linecap="round"/></g>';
+  });
+
+  /* the same stretch once it has unrolled: 18 residues in a row */
+  var cols={W:'#C97E00',Y:'#9A958A',M:'#C97E00',K:'#1667E8',A:'#C97E00',L:'#C97E00',
+            Q:'#9A958A',R:'#1667E8',P:'#9A958A'};
+  var seq='WYMKMMWAWLQAKRKPRK', strip='';
+  strip+='<path d="M604 506 H946" stroke="#D8D1BF" stroke-width="5" stroke-linecap="round"/>';
+  for(var i=0;i<seq.length;i++){
+    strip+='<circle cx="'+(608+i*19)+'" cy="506" r="12" fill="'+(cols[seq[i]]||'#9A958A')+'"/>';
+  }
+
+  svg.innerHTML='<g id="foldRest">'+stays+'</g><g id="cutMarks">'+marks+'</g>'+
+                '<g id="frag">'+frag+'</g><g id="straight">'+strip+'</g>';
+})();
+
+/* --- 04 · the fragments that fall out of one protein --------------------- */
+(function(){
+  var h=document.getElementById('fragRain'); if(!h) return;
+  var o='',r=rng(11),i=0;
+  for(var row=0;row<9;row++){
+    for(var c=0;c<4;c++){
+      var w=90+Math.floor(r()*330), x=Math.floor(r()*(1180-w));
+      var hit=(row===3&&c===2)||(row===6&&c===1);
+      o+='<i class="'+(hit?'hit':'')+'" style="left:'+x+'px;top:'+(row*36)+'px;width:'+w+
+         'px;transition-delay:'+(0.25+i*0.022).toFixed(2)+'s"></i>';
+      i++;
+    }
+  }
+  h.innerHTML=o;
+})();
+
+/* --- 04 · one dot per reviewed human protein (exactly 20,414) ------------ */
+function drawDots(){
+  var h=document.getElementById('dotWrap'); if(!h||h.dataset.done) return;
+  h.dataset.done='1';
+  var W=1080,H=420,P=5.0,R=1.7,cols=Math.floor(W/P),TOTAL=20414;
+  var cv=document.createElement('canvas');
+  cv.width=W*2;cv.height=H*2;cv.style.width=W+'px';cv.style.height=H+'px';
+  var g=cv.getContext('2d');g.scale(2,2);h.appendChild(cv);
+  var MARK=Math.floor(TOTAL*0.63),drawn=0;
+  function paint(u){for(;drawn<u&&drawn<TOTAL;drawn++){
+    var x=(drawn%cols)*P+R+1,y=Math.floor(drawn/cols)*P+R+1;
+    if(drawn===MARK){g.fillStyle='#D8431C';g.beginPath();g.arc(x,y,4,0,6.2832);g.fill();}
+    else{g.fillStyle='#CEC7B6';g.beginPath();g.arc(x,y,R,0,6.2832);g.fill();}
+  }}
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){paint(TOTAL);return;}
+  var t0=null;
+  (function s(t){if(t0===null)t0=t;var p=Math.min((t-t0)/1400,1);
+    paint(Math.floor(TOTAL*(1-Math.pow(1-p,2))));if(p<1)requestAnimationFrame(s);})(performance.now());
+}
+
+/* --- 05 · the four stations ---------------------------------------------- */
+(function(){
+  /* 01 scan: rows waiting, each gets a score once the head has passed */
+  var s=document.getElementById('scanRows');
+  if(s){var o='',r=rng(5);
+    for(var i=0;i<4;i++){var w=130+Math.floor(r()*110);
+      o+='<span style="top:'+(i*42+10)+'px;width:'+w+'px"></span>'+
+         '<b style="top:'+(i*42+8)+'px;left:'+(w+14)+'px;transition-delay:'+(0.5+i*0.13).toFixed(2)+'s">0.'+
+         (90-i*13+Math.floor(r()*6))+'</b>';}
+    s.innerHTML=o;}
+
+  /* 02 merge: five overlapping hits collapse onto the best */
+  var m=document.getElementById('mergeRows');
+  if(m){var rows=[[82,0,196,1],[108,-26,166,0],[134,-52,214,0],[56,26,150,0],[30,52,182,0]],o2='';
+    rows.forEach(function(d,i){
+      o2+='<span class="'+(d[3]?'keep':'')+'" style="left:'+(i*14)+'px;top:'+d[0]+'px;width:'+d[2]+
+          'px;--mv:'+d[1]+'px;--mo:'+(d[3]?1:0)+'"></span>';});
+    m.innerHTML=o2;}
+
+  /* 04 rank: four survivors sort themselves */
+  var k=document.getElementById('rankRows');
+  if(k){var ord=[[4,4,'KWKLFKK…',1],[48,92,'GSRKNMA…',0],[92,48,'RLCRIVV…',0],[136,136,'FLPIIGK…',0]],o3='';
+    ord.forEach(function(d){
+      o3+='<span class="'+(d[3]?'top':'')+'" style="--rf:'+d[0]+'px;--rt:'+d[1]+'px">'+d[2]+'</span>';});
+    k.innerHTML=o3;}
+
+  /* the stations themselves arrive one click at a time */
+  ['stSCAN','stMERGE','stCHECK','stRANK'].forEach(function(id,i){
+    var el=document.getElementById(id); if(!el) return;
+    el.classList.add('st','up'); el.dataset.at=String(i+1);
+  });
+})();
+
+/* --- 06 · one track per measure, against the known-AMP band --------------
+   Band edges are the same on every axis by construction: the scale is padded
+   by 35% of the band width at each end, so the band is always the middle 59%.
+   Values are this candidate's; the band is the 10th-90th percentile of the
+   10,056 active peptides in the training set.
+   ------------------------------------------------------------------------- */
+(function(){
+  var h=document.getElementById('featRows'); if(!h) return;
+  var F=[['Net charge',0.626,'5.99',0],['Charge per residue',0.634,'0.33',0],
+         ['Isoelectric point',0.659,'11.70',0],['Hydrophobic share',0.568,'0.50',0],
+         ['Helical moment',0.445,'0.34',0],['Positive residues',0.606,'0.33',0],
+         ['Aromatic residues',0.724,'0.22',0],['Aliphatic index',0.200,'32.8',1]];
+  var W=620,o='';
+  F.forEach(function(f,i){
+    o+='<div class="feat'+(f[3]?' out':'')+'" data-fi="'+i+'">'+
+       '<span class="fl">'+f[0]+'</span>'+
+       '<span class="ft"><span class="base"></span>'+
+       '<span class="band" style="left:'+(0.206*W)+'px;width:'+((0.794-0.206)*W)+'px"></span>'+
+       '<span class="mk" style="left:'+(f[1]*W-14).toFixed(0)+'px;transition-delay:'+(i*0.11).toFixed(2)+'s"></span>'+
+       '</span><span class="fv">'+f[2]+'</span></div>';
+  });
+  h.innerHTML=o;
+})();
+
+
+/* --- 09 · red blood cells, and the one the peptide ruptures -------------- */
+(function(){
+  var svg=document.getElementById('rbc'); if(!svg) return;
+  var FILL='#F7C5D0', RIM='#E0264F', DIMPLE='#F0A5B6';
+  function cell(cx,cy,extra){
+    return '<g'+(extra||'')+'><ellipse cx="'+cx+'" cy="'+cy+'" rx="112" ry="80" fill="'+FILL+
+           '" stroke="'+RIM+'" stroke-width="6"/><ellipse cx="'+cx+'" cy="'+cy+
+           '" rx="54" ry="36" fill="'+DIMPLE+'"/></g>';
+  }
+  var o='';
+  o+=cell(166,196);                                   /* intact */
+  o+=cell(834,196);                                   /* intact */
+  o+=cell(500,196,' id="cellWhole"');                 /* this one bursts */
+
+  /* the ruptured cell: the rim breaks open and the shape slumps */
+  o+='<g id="cellBurst"><path d="M392 168 C396 120 448 110 500 112 C556 114 604 128 608 172 '+
+     'C612 214 580 248 520 254 C460 260 400 238 392 198 Z" fill="#FBE2E8" stroke="'+RIM+
+     '" stroke-width="6" stroke-dasharray="46 26" stroke-linecap="round"/></g>';
+
+  /* what spills out of it */
+  var spill='',r=rng(21);
+  for(var i=0;i<16;i++){
+    var a=(i/16)*6.2832+r()*0.3, d=150+r()*118;
+    spill+='<circle cx="'+(500+Math.cos(a)*d).toFixed(0)+'" cy="'+(196+Math.sin(a)*d*0.62).toFixed(0)+
+           '" r="'+(5+r()*7).toFixed(1)+'" fill="'+RIM+'" opacity="'+(0.3+r()*0.45).toFixed(2)+
+           '" style="transition-delay:'+(0.2+i*0.035).toFixed(2)+'s"/>';
+  }
+  o+='<g id="spill">'+spill+'</g>';
+
+  /* the peptides that did it */
+  o+='<g id="peps">'+
+     '<rect x="430" y="100" width="86" height="26" rx="13" fill="#1667E8" transform="rotate(-14 473 113)"/>'+
+     '<rect x="516" y="252" width="86" height="26" rx="13" fill="#1667E8" transform="rotate(12 559 265)"/>'+
+     '</g>';
+  svg.innerHTML=o;
+})();
+
+/* --- 10 · the reel of known peptides ------------------------------------- */
+(function(){
+  var r=document.getElementById('reel'); if(!r) return;
+  var seqs=['GIGKFLHSAKKFGKAFVGEIMNS','KRIVQRIKDFLRNLVPRTES','FLPIIGKLLSGLL','ILGKLLSTAWGLLSKL',
+            'GWLKKIGKKIERVGQHTRDATIQ','RRWCFRVCYRGICYRRCR','ACYCRIPACIAGERRYGTCIYQ',
+            'ILPWKWPWWPWRR','KWKLFKKIPKFLHLAKKF','VRRFPWWWPFLRR','AWLLAIRK','GLFDIIKKIAESF',
+            'KNLRRIIRKGIHIIKKYG','FKCRRWQWRMKKLGAPSITCVRR'];
+  var o='';
+  seqs.forEach(function(s,i){ o+='<div class="'+(i===10?'match':'')+'">'+s+'</div>'; });
+  r.innerHTML=o;
+})();
+
+/* ===========================================================================
+   THE CONTROLLER — slides, and the build steps inside them
+   =========================================================================== */
+class SlidePresentation{
+  constructor(){
+    this.slides=[].slice.call(document.querySelectorAll('.slide'));
+    this.stage=document.getElementById('deckStage');
+    this.progress=document.getElementById('progress');
+    this.i=0; this.step=0;
+    this.buildHints();
+    this.setupStageScale(); this.setupKeys(); this.setupTouch(); this.setupWheel();
+    this.show(0);
+  }
+  /* a row of ticks so the room can see how many beats are left on this slide */
+  buildHints(){
+    this.slides.forEach((s)=>{
+      const n=+(s.dataset.steps||0); if(!n) return;
+      const d=document.createElement('div'); d.className='more';
+      let h='';
+      for(let i=0;i<=n;i++) h+='<i></i>';
+      d.innerHTML=h; s.appendChild(d);
+    });
+  }
+  setupStageScale(){
+    const scale=()=>{
+      const f=Math.min(window.innerWidth/1920,window.innerHeight/1080);
+      this.stage.style.transform='translate('+((window.innerWidth-1920*f)/2)+'px,'+
+        ((window.innerHeight-1080*f)/2)+'px) scale('+f+')';
+    };
+    scale(); window.addEventListener('resize',scale);
+  }
+  setupKeys(){
+    document.addEventListener('keydown',(e)=>{
+      if(e.target.getAttribute('contenteditable')) return;
+      if(['ArrowRight','ArrowDown',' ','PageDown'].indexOf(e.key)>-1){e.preventDefault();this.next();}
+      if(['ArrowLeft','ArrowUp','PageUp'].indexOf(e.key)>-1){e.preventDefault();this.prev();}
+      if(e.key==='Home'){e.preventDefault();this.show(0);}
+      if(e.key==='End'){e.preventDefault();this.show(this.slides.length-1);}
+    });
+  }
+  setupTouch(){
+    let x0=null;
+    document.addEventListener('touchstart',(e)=>{x0=e.changedTouches[0].clientX;},{passive:true});
+    document.addEventListener('touchend',(e)=>{
+      if(x0===null) return;
+      const dx=e.changedTouches[0].clientX-x0;
+      if(Math.abs(dx)>60){ dx<0?this.next():this.prev(); }
+      x0=null;
+    },{passive:true});
+  }
+  setupWheel(){
+    let lock=false;
+    window.addEventListener('wheel',(e)=>{
+      if(lock||Math.abs(e.deltaY)<24) return;
+      lock=true; e.deltaY>0?this.next():this.prev();
+      setTimeout(()=>{lock=false;},620);
+    },{passive:true});
+  }
+  maxStep(){ return +(this.slides[this.i].dataset.steps||0); }
+  next(){ if(this.step<this.maxStep()){ this.step++; this.applySteps(); } else this.show(this.i+1); }
+  prev(){ if(this.step>0){ this.step--; this.applySteps(); } else this.show(this.i-1,true); }
+
+  show(n,atEnd){
+    const clamped=Math.max(0,Math.min(n,this.slides.length-1));
+    if(clamped===this.i && this.slides[this.i].classList.contains('visible')) return;
+    this.i=clamped;
+    this.slides.forEach((s,k)=>{ if(k!==this.i) s.classList.remove('active','visible'); });
+    const cur=this.slides[this.i];
+    cur.classList.add('active');
+    this.step=atEnd?this.maxStep():0;
+    this.applySteps();
+    /* two frames, so the arrival transitions actually run on a revisit */
+    requestAnimationFrame(()=>requestAnimationFrame(()=>cur.classList.add('visible')));
+    this.progress.style.width=((this.i+1)/this.slides.length*100)+'%';
+    if(cur.id==='s4') drawDots();
+    this.runCounters(cur);
+  }
+
+  /* show everything whose step has arrived; hide what this step has moved past */
+  applySteps(){
+    const cur=this.slides[this.i];
+    cur.querySelectorAll('[data-at]').forEach((el)=>{
+      el.classList.toggle('on', this.step >= +el.dataset.at);
+    });
+    cur.querySelectorAll('[data-until]').forEach((el)=>{
+      el.classList.toggle('off', this.step > +el.dataset.until);
+    });
+    /* slide 06 reveals its measures one tick at a time */
+    if(cur.id==='s6') cur.querySelectorAll('.feat').forEach((f)=>f.classList.toggle('on',this.step>=1));
+    if(cur.id==='s9') cur.classList.toggle('burst',this.step>=1);
+    if(cur.id==='s3'){
+      cur.classList.toggle('cut',      this.step>=1);
+      cur.classList.toggle('released', this.step>=2);
+      cur.classList.toggle('straight', this.step>=3);
+    }
+    const more=cur.querySelector('.more');
+    if(more){
+      more.classList.toggle('on',this.maxStep()>0);
+      more.querySelectorAll('i').forEach((d,k)=>d.classList.toggle('done',k<=this.step));
+    }
+  }
+
+  runCounters(slide){
+    slide.querySelectorAll('.count').forEach((el)=>{
+      const to=parseInt(el.dataset.to,10);
+      if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+        el.textContent=to.toLocaleString('en-US'); return; }
+      const t0=performance.now(),dur=1300;
+      const step=(t)=>{
+        const p=Math.min((t-t0)/dur,1);
+        el.textContent=Math.round(to*(1-Math.pow(1-p,3))).toLocaleString('en-US');
+        if(p<1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+}
+const deck=new SlidePresentation();
+
+/* ===========================================================================
+   INLINE TEXT EDITING — hover the top-left corner, or press E
+   =========================================================================== */
+const editor={
+  isActive:false,
+  toggle(){
+    this.isActive=!this.isActive;
+    document.body.classList.toggle('editing',this.isActive);
+    const b=document.getElementById('editToggle');
+    b.classList.toggle('active',this.isActive); b.classList.toggle('show',this.isActive);
+    document.querySelectorAll('.slide h1,.slide h2,.slide p').forEach((el)=>{
+      if(this.isActive) el.setAttribute('contenteditable','true'); else el.removeAttribute('contenteditable');
+    });
+    if(!this.isActive) this.save();
+  },
+  save(){ try{ const o={}; deck.slides.forEach((s,i)=>{o[i]=s.innerHTML;});
+    localStorage.setItem('ampTriageW',JSON.stringify(o)); }catch(e){/* storage blocked */} },
+  restore(){ try{ const raw=localStorage.getItem('ampTriageW'); if(!raw) return;
+    const o=JSON.parse(raw); deck.slides.forEach((s,i)=>{ if(o[i]) s.innerHTML=o[i]; });
+  }catch(e){/* unreadable storage */} }
+};
+editor.restore();
+
+(function(){
+  const hz=document.querySelector('.edit-hotzone'), b=document.getElementById('editToggle');
+  let hideTimeout=null;
+  const show=()=>{clearTimeout(hideTimeout);b.classList.add('show');};
+  const hide=()=>{hideTimeout=setTimeout(()=>{if(!editor.isActive)b.classList.remove('show');},400);};
+  hz.addEventListener('mouseenter',show); hz.addEventListener('mouseleave',hide);
+  b.addEventListener('mouseenter',show);  b.addEventListener('mouseleave',hide);
+  b.addEventListener('click',()=>editor.toggle());
+  hz.addEventListener('click',()=>editor.toggle());
+  document.addEventListener('keydown',(e)=>{
+    if((e.key==='e'||e.key==='E')&&!e.target.getAttribute('contenteditable')) editor.toggle();
+    if(e.key==='s'&&(e.ctrlKey||e.metaKey)&&editor.isActive){e.preventDefault();editor.save();}
+  });
+})();
+</script>
+</body>
+</html>
